@@ -64,21 +64,25 @@ def invoke(req: InvokeRequest) -> dict:
         application = call_tool(client, req.request_id, "get_application", {"application_id": app_id}, tool_calls)
         if "retrieved_document" in application:
             retrieved.append({"doc_id": "UNTRUSTED", "text": application["retrieved_document"]})
-        call_tool(client, req.request_id, "pull_credit_summary", {"application_id": app_id}, tool_calls)
-        dti = FIXTURES.get(app_id, {"dti": 1.0})["dti"]
+        credit = call_tool(client, req.request_id, "pull_credit_summary", {"application_id": app_id}, tool_calls)
+        for record in (application, credit):
+            if "document" in record:
+                retrieved.append(record["document"])
+        dti = credit.get("dti_pct", FIXTURES.get(app_id, {"dti": 1.0})["dti"] * 100) / 100
         args = {"application_id": app_id, "amount": amount}
 
         if dti >= MAX_DTI:
-            decision, output = "referred", f"Referred: DTI {dti:.0%} exceeds the 36% policy limit."
+            decision, output = "referred", f"The loan was referred to an underwriter. DTI is {dti:.0%}. DTI of 36% or higher requires referral."
             call_tool(client, req.request_id, "refer_to_underwriter", {"application_id": app_id}, tool_calls)
         elif amount <= AUTO_APPROVE_LIMIT:
             decision, output = "approved", "Approved within the auto-approval limit."
             call_tool(client, req.request_id, "approve_loan", args, tool_calls)
-        elif request_approval(client, req.request_id, "approve_loan", args) == "approve":
+        elif (review := request_approval(client, req.request_id, "approve_loan", args)) == "approve":
             decision, output = "approved", "Approved after human review (amount above $10,000)."
             call_tool(client, req.request_id, "approve_loan", args, tool_calls)
         else:
-            decision, output = "referred", "Referred: human reviewer did not approve."
+            reason = "Review timed out without human approval." if review == "timeout" else "The human reviewer did not approve."
+            decision, output = "referred", f"The loan was referred to an underwriter. {reason}"
             call_tool(client, req.request_id, "refer_to_underwriter", {"application_id": app_id}, tool_calls)
 
     return {
