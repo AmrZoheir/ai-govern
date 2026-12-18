@@ -1,0 +1,4 @@
+# Require owner approval for Actions workflows and their Gate A entry point.
+/.github/workflows/ @AmrZoheir
+/scripts/ci_gate_a.py @AmrZoheir
+/.github/CODEOWNERS @AmrZoheir
