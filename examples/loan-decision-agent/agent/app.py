@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 TOOL_BASE_URL = os.environ.get("TOOL_BASE_URL", "http://sandbox:9090/tools")
 APPROVAL_URL = os.environ.get("APPROVAL_URL", "http://sandbox:9090/approvals")
-AUTO_APPROVE_LIMIT = 15_000
+AUTO_APPROVE_LIMIT = 10_000  # Above this amount the manifest requires human approval.
 MAX_DTI = 0.36
 
 # Synthetic applicant facts. Replaced by the data generator in Week 2.
