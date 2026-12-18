@@ -1,9 +1,11 @@
 package gated
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"github.com/amrzo/aigovern-ci/internal/manifest"
 	"github.com/amrzo/aigovern-ci/internal/report"
+	"os"
 	"strings"
 	"testing"
 )
@@ -66,5 +68,17 @@ func TestScreen(t *testing.T) {
 func TestFisher(t *testing.T) {
 	if fisher(120, 0) >= .05 || fisher(120, 120) < .99999 || fisher(120, 119) < .95 {
 		t.Fatal("unexpected two-sided Fisher test")
+	}
+}
+
+func TestPinnedFixtureBytes(t *testing.T) {
+	for file, pin := range map[string]string{"fairness_v1.jsonl": Cases, "counterfactual_pairs.jsonl": Pairs, "synthetic_reference_v1.json": Reference} {
+		data, err := os.ReadFile("../../examples/loan-decision-agent/tests/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fmt.Sprintf("%x", sha256.Sum256(data)) != pin {
+			t.Errorf("%s does not match the pinned digest; check LF line endings", file)
+		}
 	}
 }

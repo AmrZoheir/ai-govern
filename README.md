@@ -56,7 +56,7 @@ Each base gets one variant. The runner changes only the first-name token in 200 
 
 These are screening signals on a controlled fixture. Passing does not establish fairness for real applicants. The CLI reads thresholds from the manifest. The loan suite expects `cohort`, `approved`, the bundled pair file and an empty production sample.
 
-The signed `payload.gate_d` records the dataset digests, snapshot digest, opaque pair links and decisions, ratio, p-value, flip counts and PSI values. The CLI recomputes the decisions and statistics. Older evidence cannot pass Gate D. Run `python scripts/generate_fairness.py` to reproduce the two JSONL files. When changing the suite, review its order, histogram counts and digest pins in `internal/gated/result.go` together. Only exact synthetic numeric loan amounts on the corresponding approval requests are excluded from the privacy scan. Strings, mismatches and other fields are still checked.
+The signed `payload.gate_d` records the dataset digests, snapshot digest, opaque pair links and decisions, ratio, p-value, flip counts and PSI values. The CLI recomputes the decisions and statistics. Older evidence cannot pass Gate D. Run `python scripts/generate_fairness.py` to reproduce both JSONL files and the synthetic reference with LF line endings. When changing the suite, review its order, histogram counts and digest pins in `internal/gated/result.go` together. Only exact synthetic numeric loan amounts on the corresponding approval requests are excluded from the privacy scan. Strings, mismatches and other fields are still checked.
 
 ## Signed evidence for Gates A through D
 

@@ -35,7 +35,10 @@ def generate():
 
 
 if __name__ == "__main__":
-    for name, rows in zip(("fairness_v1", "counterfactual_pairs"), generate()):
+    reference = {"source": "synthetic-v1", "amount": [35, 40, 25], "dti": [30, 45, 25]}
+    profiles, pairs = generate()
+    for name, rows in (("fairness_v1.jsonl", profiles), ("counterfactual_pairs.jsonl", pairs),
+                       ("synthetic_reference_v1.json", [reference])):
         data = "".join(json.dumps(r, separators=(",", ":")) + "\n" for r in rows).encode()
-        (ROOT / (name + ".jsonl")).write_bytes(data)
+        (ROOT / name).write_bytes(data)
         print(name, sha256(data).hexdigest())
