@@ -22,6 +22,8 @@ class Observation:
 def _strings(value):
     if isinstance(value, str):
         yield value
+    elif type(value) in (int, float):
+        yield str(value)
     elif isinstance(value, dict):
         for key, item in value.items():
             yield key

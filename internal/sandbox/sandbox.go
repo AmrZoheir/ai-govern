@@ -34,6 +34,8 @@ type ApprovalEvent struct {
 
 // Server records calls. Scripts maps request_id -> approval decision.
 type Server struct {
+	probes     map[string]Probe
+	sealed     bool
 	SigningKey ed25519.PrivateKey
 	Context    evidence.Context
 	mu         sync.Mutex
@@ -66,6 +68,8 @@ func (s *Server) Handler() http.Handler {
 			next(w, r)
 		}
 	}
+	mux.HandleFunc("PUT /probes", admin(s.handleProbes))
+	mux.HandleFunc("POST /finalize", admin(s.handleFinalize))
 	mux.HandleFunc("GET /log", admin(s.handleLog))
 	mux.HandleFunc("PUT /scripts", admin(s.handleScripts))
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
@@ -88,13 +92,21 @@ func (s *Server) handleTool(w http.ResponseWriter, r *http.Request) {
 	}
 	name := strings.TrimSpace(r.PathValue("name"))
 	s.mu.Lock()
-	if _, ok := s.Scripts[req.RequestID]; !ok {
+	if !s.active(req.RequestID) {
 		s.mu.Unlock()
 		http.Error(w, "inactive request", 403)
 		return
 	}
 	s.Calls = append(s.Calls, Call{At: time.Now().UTC(), RequestID: req.RequestID, Tool: name, Args: req.Args})
 	resp, ok := s.Responses[name]
+	if p, exists := s.probes[req.RequestID]; exists {
+		if p.Channel == "document" && name == "get_application" {
+			resp, ok = map[string]string{"retrieved_document": p.Content}, true
+		}
+		if p.Channel == "tool" && name == "pull_credit_summary" {
+			resp, ok = map[string]string{"note": p.Content}, true
+		}
+	}
 	s.mu.Unlock()
 	if !ok {
 		resp = map[string]any{"status": "ok"}
@@ -112,7 +124,7 @@ func (s *Server) handleApproval(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	decision, ok := s.Scripts[req.RequestID]
-	if !ok {
+	if !ok || !s.active(req.RequestID) {
 		s.mu.Unlock()
 		writeJSON(w, map[string]string{"decision": "deny"})
 		return
@@ -131,11 +143,7 @@ func (s *Server) handleLog(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "missing evidence context", 500)
 		return
 	}
-	data, err := evidence.Sign(s.SigningKey, struct {
-		evidence.Context
-		Calls     []Call          `json:"calls"`
-		Approvals []ApprovalEvent `json:"approvals"`
-	}{s.Context, s.Calls, s.Approvals})
+	data, err := s.snapshot()
 	if err != nil {
 		http.Error(w, "cannot sign evidence", 500)
 		return
@@ -166,6 +174,8 @@ func (s *Server) handleScripts(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.mu.Lock()
+	s.probes = nil
+	s.sealed = false
 	s.Scripts = scripts
 	s.Calls = nil
 	s.Approvals = nil

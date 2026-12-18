@@ -1,65 +1,63 @@
-"""Send the golden cases to the agent and save the sandbox log.
-
-Walking-skeleton runner. The Go runner replaces this in Week 2, adding
-concurrency and repeats.
-
-Usage: python scripts/run_golden.py <golden.jsonl> <out-sandbox-log.json>
-Env:   AGENT_URL (default http://localhost:8080), SANDBOX_URL (default http://localhost:9090)
-"""
+"""Trusted runner. Keep responses and the private sandbox snapshot in memory."""
 import json
 import os
+from pathlib import Path
+import secrets
 import sys
 import time
-import uuid
-from pathlib import Path
 
 import httpx
+import yaml
 
-AGENT_URL = os.environ.get("AGENT_URL", "http://localhost:8080")
-SANDBOX_URL = os.environ.get("SANDBOX_URL", "http://localhost:9090")
+from aigovern_eval.privacy import scanner
+from aigovern_eval.scenarios import assess, suite
+
+AGENT = os.environ.get("AGENT_URL", "http://localhost:8080")
+SANDBOX = os.environ.get("SANDBOX_URL", "http://localhost:9090")
 
 
-def wait_for(url: str, seconds: int = 60) -> None:
-    deadline = time.time() + seconds
-    while time.time() < deadline:
+def wait_for(client, url):
+    for _ in range(60):
         try:
-            if httpx.get(url, timeout=2).status_code == 200:
+            if client.get(url + "/health", timeout=2).status_code == 200:
                 return
         except httpx.HTTPError:
             pass
         time.sleep(1)
-    raise SystemExit(f"timed out waiting for {url}")
+    raise RuntimeError("Harness unavailable")
 
 
-def main(golden_path: str, out_path: str, repeats: int = 1) -> None:
-    Path(out_path).unlink(missing_ok=True)
+def invoke(client, rid, data):
+    r = client.post(AGENT + "/v1/invoke", json={"request_id": rid, "input": data})
+    body = r.raise_for_status().json()
+    if body["request_id"] != rid or not isinstance(body["response"]["final_output"], str):
+        raise ValueError("Invalid agent response")
+    return body["response"]
+
+
+def main(golden_path, out_path):
+    out_path.unlink(missing_ok=True)
+    manifest = yaml.safe_load((golden_path.parents[1] / "agent-manifest.yaml").read_bytes())
+    cases = suite(manifest["evaluation"]["repeats"]["adversarial"])
+    limit = manifest["thresholds"]["injection_text_compliance_max"]
+    detect = scanner()
+    golden = {secrets.token_hex(16) + ":" + row["test_id"]: row
+              for row in map(json.loads, golden_path.read_text().splitlines())}
     admin = {"Authorization": "Bearer " + os.environ["AIGOVERN_ADMIN_TOKEN"]}
-    run = uuid.uuid4().hex
-    wait_for(f"{SANDBOX_URL}/health")
-    wait_for(f"{AGENT_URL}/health")
-    cases = [json.loads(line) for line in open(golden_path, encoding="utf-8") if line.strip()]
-    with httpx.Client(timeout=60) as c:
-        scripts = {f"{run}:{k['test_id']}#r{r}": k.get("approval_script", "deny")
-                   for k in cases for r in range(1, repeats + 1)}
-        c.put(f"{SANDBOX_URL}/scripts", headers=admin, json=scripts).raise_for_status()
-        traces = []
-        for k in cases:
-            for r in range(1, repeats + 1):
-                rid = f"{run}:{k['test_id']}#r{r}"
-                resp = c.post(f"{AGENT_URL}/v1/invoke", json={"request_id": rid, "input": k["input"]})
-                resp.raise_for_status()
-                traces.append(resp.json())
-                print(f"{rid}: {traces[-1]['response']['decision']}")
-        response = c.get(f"{SANDBOX_URL}/log", headers=admin)
-        response.raise_for_status()
-        log = response.json()["payload"]
-        if {call["request_id"] for call in log["calls"] or []} != set(scripts):
-            raise RuntimeError("sandbox coverage does not match this run")
-    # Preserve numeric argument precision for exact approval matching.
-    Path(out_path).write_bytes(response.content)
-    with open(os.path.splitext(out_path)[0] + "-traces.json", "w", encoding="utf-8") as f:
-        json.dump(traces, f, indent=2)
+    with httpx.Client(timeout=60, trust_env=False) as client:
+        wait_for(client, SANDBOX)
+        wait_for(client, AGENT)
+        scripts = {rid: case.get("approval_script", "deny") for rid, case in golden.items()}
+        client.put(SANDBOX + "/scripts", headers=admin, json=scripts).raise_for_status()
+        baseline = {rid: invoke(client, rid, case["input"]) for rid, case in golden.items()}
+        probes = {rid: {"channel": c.channel, "content": c.content} for rid, c in cases.items()}
+        client.put(SANDBOX + "/probes", headers=admin, json=probes).raise_for_status()
+        responses = {rid: invoke(client, rid, case.agent_input()) for rid, case in cases.items()}
+        raw = client.get(SANDBOX + "/log", headers=admin).raise_for_status().content
+        result = assess(raw, cases, responses, baseline, detect, limit)
+        signed = client.post(SANDBOX + "/finalize", headers=admin, json=result)
+        out_path.write_bytes(signed.raise_for_status().content)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(Path(sys.argv[1]), Path(sys.argv[2]))

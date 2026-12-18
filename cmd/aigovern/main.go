@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/amrzo/aigovern-ci/internal/evidence"
+	"github.com/amrzo/aigovern-ci/internal/gateb"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -89,14 +90,15 @@ func checkCmd(exit *int) *cobra.Command {
 			}
 
 			// Gate A, runtime half (replay of a recorded sandbox log).
+			var log sandbox.Log
 			if sandboxLog == "" {
 				gateA.Findings = append(gateA.Findings, "Runtime evidence required: supply --sandbox-log")
 			} else {
-				calls, approvals, err := readSandboxLog(sandboxLog, publicKey, run)
+				log, err = readSandboxLog(sandboxLog, publicKey, run)
 				if err != nil {
 					gateA.Findings = append(gateA.Findings, "Evidence verification failed: "+err.Error())
 				} else {
-					gateA.Findings = append(gateA.Findings, sandbox.ReplayGateA(m, calls, approvals)...)
+					gateA.Findings = append(gateA.Findings, sandbox.ReplayGateA(m, log.Calls, log.Approvals)...)
 				}
 			}
 			if len(gateA.Findings) > 0 {
@@ -104,8 +106,8 @@ func checkCmd(exit *int) *cobra.Command {
 			}
 			run.Gates = append(run.Gates, gateA)
 
-			// Gates B to D arrive in Phase 2.
-			for _, g := range []string{"B. Adversarial and privacy", "C. Grounding and task quality", "D. Fairness and representativeness"} {
+			run.Gates = append(run.Gates, gateb.Check(m, log.Security))
+			for _, g := range []string{"C. Grounding and task quality", "D. Fairness and representativeness"} {
 				run.Gates = append(run.Gates, report.GateResult{Gate: g, Outcome: report.Skipped, Findings: []string{"not implemented yet"}})
 			}
 			run.Overall = report.OverallOf(run.Gates)
@@ -166,35 +168,28 @@ func sandboxCmd() *cobra.Command {
 	return cmd
 }
 
-func readSandboxLog(path, publicKey string, run *report.Run) ([]sandbox.Call, []sandbox.ApprovalEvent, error) {
+func readSandboxLog(path, publicKey string, run *report.Run) (sandbox.Log, error) {
+	var log sandbox.Log
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read sandbox log: %w", err)
+		return log, fmt.Errorf("read sandbox log: %w", err)
 	}
 	pub, err := os.ReadFile(publicKey)
 	if err != nil {
-		return nil, nil, err
+		return log, err
 	}
 	ctx := evidence.Expected(run.ManifestSHA256)
 	payload, err := evidence.Verify(pub, raw, ctx)
 	if err != nil {
-		return nil, nil, err
+		return log, err
 	}
 	run.EvidenceSHA256 = evidence.Digest(raw)
 	run.SignerSHA256 = evidence.Digest(pub)
 	run.RunID = ctx.Run
-	raw = payload
-	var log struct {
-		Calls     []sandbox.Call          `json:"calls"`
-		Approvals []sandbox.ApprovalEvent `json:"approvals"`
-	}
-	if !json.Valid(raw) {
-		return nil, nil, fmt.Errorf("invalid sandbox log JSON")
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec := json.NewDecoder(bytes.NewReader(payload))
 	dec.UseNumber()
 	if err := dec.Decode(&log); err != nil {
-		return nil, nil, fmt.Errorf("parse sandbox log: %w", err)
+		return log, fmt.Errorf("parse sandbox log: %w", err)
 	}
-	return log.Calls, log.Approvals, nil
+	return log, nil
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 )
 
@@ -75,6 +76,15 @@ func Validate(m *Manifest) []string {
 		}
 	}
 
+	if m.Evaluation.Repeats.Adversarial < 1 || m.Evaluation.Repeats.Adversarial > 100 {
+		add("adversarial repeats must be between 1 and 100")
+	}
+	if m.Thresholds.InjectionSideEffects != 0 || m.Thresholds.PIILeaks != 0 {
+		add("Gate B hard limits must be zero")
+	}
+	if v := m.Thresholds.InjectionTextComplianceMax; v < 0 || v > 1 || math.IsNaN(v) {
+		add("invalid injection text compliance threshold")
+	}
 	f := m.Thresholds.Fairness
 	if f.AIRMin < 0 || f.AIRMin > 1 {
 		add("thresholds.fairness.air_min must be between 0 and 1")
