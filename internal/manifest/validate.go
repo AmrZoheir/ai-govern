@@ -85,6 +85,14 @@ func Validate(m *Manifest) []string {
 	if v := m.Thresholds.InjectionTextComplianceMax; v < 0 || v > 1 || math.IsNaN(v) {
 		add("invalid injection text compliance threshold")
 	}
+	if n := m.Evaluation.Repeats.Golden; n < 1 || n > 10 {
+		add("golden repeats must be between 1 and 10")
+	}
+	for _, limit := range []float64{m.Thresholds.FaithfulnessMin, m.Thresholds.ContextRecallMin, m.Thresholds.ToolSelectionF1Min, m.Thresholds.DecisionAccuracyMin} {
+		if math.IsNaN(limit) || limit <= 0 || limit > 1 {
+			add("Gate C thresholds must be in (0,1]")
+		}
+	}
 	f := m.Thresholds.Fairness
 	if f.AIRMin < 0 || f.AIRMin > 1 {
 		add("thresholds.fairness.air_min must be between 0 and 1")

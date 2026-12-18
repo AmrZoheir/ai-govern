@@ -10,6 +10,7 @@ import (
 
 	"github.com/amrzo/aigovern-ci/internal/evidence"
 	"github.com/amrzo/aigovern-ci/internal/gateb"
+	"github.com/amrzo/aigovern-ci/internal/gatec"
 )
 
 func TestSignedProbeLifecycle(t *testing.T) {
@@ -45,10 +46,15 @@ func TestSignedProbeLifecycle(t *testing.T) {
 		t.Fatal("probe missing")
 	}
 	result := gateb.Result{Suite: gateb.Suite, Scanner: "presidio-analyzer/2.2.365", Snapshot: evidence.Digest(raw), Requests: 1, Leaks: 1, Outcome: "FAIL"}
-	body, _ := json.Marshal(result)
+	encode := func() []byte {
+		quality := gatec.Result{Model: gatec.Model, Prompt: gatec.Prompt, Calibration: gatec.Calibration, CalibrationTotal: 40, Runtime: "1.22.1", Tokenizer: "0.21.4", Snapshot: result.Snapshot, Dataset: gatec.Dataset}
+		b, _ := json.Marshal(map[string]any{"security": result, "quality": quality})
+		return b
+	}
+	body := encode()
 	send("POST", "/finalize", string(body), 409)
 	result.Snapshot = evidence.Digest(send("GET", "/log", "", 200))
-	body, _ = json.Marshal(result)
+	body = encode()
 	signed := send("POST", "/finalize", string(body), 200)
 	send("POST", "/finalize", string(body), 409)
 	send("POST", "/tools/get_application", req, 403)

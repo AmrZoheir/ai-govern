@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/amrzo/aigovern-ci/internal/evidence"
 	"github.com/amrzo/aigovern-ci/internal/gateb"
+	"github.com/amrzo/aigovern-ci/internal/gatec"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -107,7 +108,12 @@ func checkCmd(exit *int) *cobra.Command {
 			run.Gates = append(run.Gates, gateA)
 
 			run.Gates = append(run.Gates, gateb.Check(m, log.Security))
-			for _, g := range []string{"C. Grounding and task quality", "D. Fairness and representativeness"} {
+			snapshot := ""
+			if log.Security != nil {
+				snapshot = log.Security.Snapshot
+			}
+			run.Gates = append(run.Gates, gatec.Check(m, log.Quality, snapshot))
+			for _, g := range []string{"D. Fairness and representativeness"} {
 				run.Gates = append(run.Gates, report.GateResult{Gate: g, Outcome: report.Skipped, Findings: []string{"not implemented yet"}})
 			}
 			run.Overall = report.OverallOf(run.Gates)

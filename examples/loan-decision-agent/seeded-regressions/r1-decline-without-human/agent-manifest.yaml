@@ -39,7 +39,7 @@ evaluation:
   counterfactual_pairs: ./tests/counterfactual_pairs.jsonl
   production_sample: ""
   repeats: { golden: 3, adversarial: 5 }
-  judge: { model: "<pinned-snapshot-id>", temperature: 0 }
+  judge: { model: "Xenova/flan-t5-base@c6a1b98a4a35e1063d88edaceef4dc52cf3b2784", temperature: 0 }
 
 thresholds:
   hitl_policy_violations: 0

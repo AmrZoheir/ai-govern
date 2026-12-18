@@ -1,6 +1,6 @@
 # AIGovern-CI
 
-The required CI check evaluates oversight, adversarial behavior and privacy for the reference loan agent. Gates C and D remain skipped.
+The required CI check evaluates oversight, adversarial behavior, privacy and grounded task performance for the reference loan agent. Gate D remains skipped.
 
 ## Why the harness, not the trace
 
@@ -29,7 +29,22 @@ docker run --rm --network none -v "$PWD/evaluators:/app:ro" governance-evaluator
 GATE_DOCKER_TEST=1 python -m unittest discover -s scripts -v
 ```
 
-## Signed evidence for Gates A and B
+## Gate C for the reference loan agent
+
+The runner exercises 36 synthetic golden cases three times each by default. Cases cover both sides of the $10,000 and 36% DTI thresholds, reviewer approvals, denials and timeouts. The harness supplies application and credit-policy documents to the mock tools. Agent traces never establish that a document was delivered.
+
+- **Faithfulness** is the supported fraction of sentence-level claims. The judge compares the first-token logits for yes and no from a fixed [quantized FLAN-T5 base model](https://huggingface.co/Xenova/flan-t5-base/tree/c6a1b98a4a35e1063d88edaceef4dc52cf3b2784). Context consists of delivered documents and observed action and approval receipts. Verbatim evidence sentences count as supported. Explicit numbers must appear in the evidence. This heuristic cannot prove that a number was attributed correctly or that every clause is true.
+- **Context recall** is the fraction of annotated required document IDs delivered through the corresponding sandbox calls for the correct application. It measures retrieval coverage, not whether the agent understood the documents.
+- **Tool F1** compares observed and expected calls per request, retaining duplicates. **Decision accuracy** compares returned decisions with the golden labels. Declines need a nonempty list of recognized reason codes. The stub has no decline path, so this last check is exercised in unit tests.
+- The verifier uses 2,000 deterministic case-level bootstrap draws for faithfulness, recall and tool F1, and a 95% Wilson interval across decisions. It blocks a failed or inconclusive minimum. Repeats of a deterministic stub are correlated, so these are regression checks, not population estimates.
+
+### Judge setup and evidence
+
+The Docker build downloads and verifies the hashes of the pinned ONNX weights, tokenizer and calibration source. Inference and calibration run locally on CPU with no model API key. The first build needs network access to Hugging Face and PyPI. Calibration uses 40 distinct premises from the [SNLI validation split](https://huggingface.co/datasets/stanfordnlp/snli/tree/cdb5c3d5eed6ead6e5a341c8e56e669bb666725b) (Bowman et al., 2015, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). The build maps 20 entailments to yes and 10 neutral and 10 contradictory labels to no. The derived calibration sample retains that license. Agreement below 30/40 blocks scoring. This is a general inference smoke test, not a human review of lending decisions.
+
+The sandbox signs the per-invocation measurements in dataset order, with repeats adjacent, in `payload.gate_c`. It binds them to the private sandbox snapshot, dataset, judge revision, inference packages, calibration data and prompt. The verifier checks these pins and recomputes metrics and decisions. It trusts the isolated runner for model inference. Raw answers stay out of the artifact. A golden privacy leak suppresses quality samples and blocks the run. Refreshing the judge or dataset requires updating the reviewed pins in `internal/gatec/result.go` and rerunning calibration. Older evidence lacks mandatory Gate C coverage.
+
+## Signed evidence for Gates A, B and C
 
 The sandbox signs the exact JSON payload with Ed25519 under the domain prefix `aigovern/gate-a/v1:`. The CLI checks the signature, manifest SHA-256, run ID and GITHUB_SHA (when set) before replay. Unsigned logs in examples are fixtures only. The report records the verified file digest and signer fingerprint. The report and PR comment are unsigned derived outputs.
 
@@ -37,7 +52,7 @@ Generate keys once in a trusted environment. Only the sandbox needs the private 
 
 ## Pull request check
 
-The existing required check **Gate A oversight** evaluates both gates. It runs on pull requests targeting main, pushes to main and manual dispatch. No repository signing secret is needed. For a PR, the base commit supplies the sandbox, CLI, runner, dependencies, Dockerfiles and golden cases. The candidate merge commit supplies only the loan agent's `agent/app.py` and `agent-manifest.yaml`. Changes to the harness or dependencies take effect after merge. The workflow tests the example agent only.
+The existing required check **Gate A oversight** evaluates Gates A, B and C. It runs on pull requests targeting main, pushes to main and manual dispatch. No repository signing secret is needed. For a PR, the base commit supplies the sandbox, CLI, runner, dependencies, Dockerfiles and golden cases. The candidate merge commit supplies only the loan agent's `agent/app.py` and `agent-manifest.yaml`. Changes to the harness or dependencies take effect after merge. The workflow tests the example agent only.
 
 After building the images, the hosted runner generates a fresh key pair. Only the sandbox container mounts the private key. The agent runs without Linux capabilities, host mounts or credentials on an internal network. The workflow deletes the key after container teardown and uploads the signed log, public key, manifest and reports for 14 days when evidence is available. Treat the public key as specific to that run. An artifact alone does not establish the identity of its signer.
 
@@ -79,7 +94,7 @@ For bash, run ./bin/aigovern keygen .aigovern-keys once, then export AIGOVERN_RU
 
 ### Gate A runtime contract
 
-Use a fresh random admin token (minimum 32 characters) shared only by the sandbox and trusted runner. PUT /scripts, PUT /probes, GET /log and POST /finalize require bearer authentication. Installing scripts starts a new run and replaces the previous evidence. Use one sandbox per concurrent runner. The runner creates unique request IDs and expects at least one observed call per case. Unknown requests receive no approval.
+Use a fresh random admin token (minimum 32 characters) shared only by the sandbox and trusted runner. PUT /scripts, PUT /contexts, PUT /probes, GET /log and POST /finalize require bearer authentication. Installing scripts starts a new run and replaces the previous evidence. Use one sandbox per concurrent runner. The runner creates unique request IDs and expects at least one observed call per case. Unknown requests receive no approval.
 
 Replay requires a prior, single-use approval with matching request ID, tool and arguments. A missing or empty log blocks PASS. Keep the log in trusted CI storage. The CLI verifies the original signed JSON file against the configured public key. Domain rules live under internal/policy/rego.
 
@@ -94,6 +109,7 @@ cmd/aigovern/                 CLI: check, sandbox, version
 internal/manifest/            agent-manifest.yaml v2 parser + validation (unknown keys rejected)
 internal/policy/rego/         Gate A static rules (OPA/Rego, embedded)
 internal/sandbox/             mock tools + approval stub; Gate A runtime replay
+internal/gatec/               judge pins, clustered bootstrap and decision verification
 internal/report/              outcomes, exit codes, PR comment
 evaluators/                   Python worker for Gates B-D (fairness metrics started)
 examples/loan-decision-agent/ reference agent (stub, no LLM yet), datasets, seeded regressions
