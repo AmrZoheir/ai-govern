@@ -20,6 +20,16 @@ The sandbox signs the exact JSON payload with Ed25519 under the domain prefix `a
 
 Generate keys once in a trusted environment. Only the sandbox needs the private seed. Pin the public key outside the PR checkout in CI and pass its path with `check --public-key PATH`. Keep the signer, runner and verifier under trusted control. Never expose secrets to PR code. Generate a fresh ID for each run and retain it with the expected commit for later verification. Reusing an ID permits replay within the same context. The signature authenticates recorded events but cannot establish which agent binary ran.
 
+## Pull request check
+
+**Gate A oversight** runs on pull requests targeting main, pushes to main and manual dispatch. No repository signing secret is needed. For a PR, the base commit supplies the sandbox, CLI, runner, dependencies, Dockerfiles and golden cases. The candidate merge commit supplies only the loan agent's `agent/app.py` and `agent-manifest.yaml`. Changes to the harness or dependencies take effect after merge. The workflow tests the example agent only.
+
+After building the images, the hosted runner generates a fresh key pair. Only the sandbox container mounts the private key. The agent runs without Linux capabilities, host mounts or credentials on an internal network. The workflow deletes the key after container teardown and uploads the signed log, public key, manifest and reports for 14 days when evidence is available. Treat the public key as specific to that run. An artifact alone does not establish the identity of its signer.
+
+To enforce the check, require **Gate A oversight** in the main branch rules and protect workflow changes with mandatory review. A contributor can propose changes to a pull_request workflow itself. For stronger enforcement use an organization-required workflow managed outside this repository.
+
+Run the isolation regression locally with Docker and `GATE_DOCKER_TEST=1 python -m unittest discover -s scripts` in bash.
+
 ## Quick start
 
 Requirements: Go 1.26+, Python 3.12+, Docker Desktop.
