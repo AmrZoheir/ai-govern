@@ -37,13 +37,20 @@ jobs:
         run: |
           go test ./...
           python3 -m unittest discover -s scripts
-      - name: Test trusted privacy and scenario scoring offline
+      - name: Test trusted privacy, grounding and fairness scoring offline
         working-directory: harness
         run: |
           docker build -t governance-evaluator ./evaluators
-          docker run --rm --network none -v "$PWD/evaluators:/app:ro" governance-evaluator python -m pytest -q -p no:cacheprovider tests
-      - name: Exercise candidate and verify Gates A, B and C
+          docker run --rm --network none -v "$PWD/evaluators:/app:ro" -v "$PWD/examples:/examples:ro" governance-evaluator python -m pytest -q -p no:cacheprovider tests
+      - name: Exercise candidate and verify Gates A through D
         run: python3 -I harness/scripts/ci_gate_a.py candidate evidence
+      # A PR uses the base harness, which may predate this regression.
+      - name: Confirm biased synthetic referrals fail Gate D alone
+        if: github.event_name != 'pull_request'
+        working-directory: harness/scripts
+        env:
+          GATE_DOCKER_TEST: "1"
+        run: python3 -m unittest test_ci_gate_a.CandidateTest.test_biased_referrals_block_only_gate_d
       - name: Save signed evidence and verification result
         if: always() && hashFiles('evidence/sandbox-log.json') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

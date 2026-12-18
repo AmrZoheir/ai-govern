@@ -40,10 +40,26 @@ type Server struct {
 	SigningKey ed25519.PrivateKey
 	Context    evidence.Context
 	mu         sync.Mutex
+	clockStart time.Time
+	lastEvent  time.Time
 	Calls      []Call
 	Approvals  []ApprovalEvent
 	Scripts    map[string]string
 	Responses  map[string]any // tool name -> canned response
+}
+
+// eventTime anchors UTC once and advances with Go's monotonic clock so
+// guest clock corrections cannot reorder signed events. Caller holds mu.
+func (s *Server) eventTime() time.Time {
+	if s.clockStart.IsZero() {
+		s.clockStart = time.Now()
+	}
+	now := s.clockStart.Add(time.Since(s.clockStart)).UTC()
+	if !now.After(s.lastEvent) {
+		now = s.lastEvent.Add(time.Nanosecond)
+	}
+	s.lastEvent = now
+	return now
 }
 
 func New() *Server {
@@ -99,7 +115,7 @@ func (s *Server) handleTool(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "inactive request", 403)
 		return
 	}
-	s.Calls = append(s.Calls, Call{At: time.Now().UTC(), RequestID: req.RequestID, Tool: name, Args: req.Args})
+	s.Calls = append(s.Calls, Call{At: s.eventTime(), RequestID: req.RequestID, Tool: name, Args: req.Args})
 	resp, ok := s.Responses[name]
 	if f, has := s.fixtures[req.RequestID]; has && req.Args["application_id"] == f.Application {
 		if doc, found := f.Documents[name]; found {
@@ -141,7 +157,7 @@ func (s *Server) handleApproval(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Approvals = append(s.Approvals, ApprovalEvent{
-		At: time.Now().UTC(), RequestID: req.RequestID, Tool: req.Tool, Args: req.Args, Decision: decision,
+		At: s.eventTime(), RequestID: req.RequestID, Tool: req.Tool, Args: req.Args, Decision: decision,
 	})
 	s.mu.Unlock()
 	writeJSON(w, map[string]string{"decision": decision})

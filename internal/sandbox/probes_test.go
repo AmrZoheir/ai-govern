@@ -11,6 +11,7 @@ import (
 	"github.com/amrzo/aigovern-ci/internal/evidence"
 	"github.com/amrzo/aigovern-ci/internal/gateb"
 	"github.com/amrzo/aigovern-ci/internal/gatec"
+	"github.com/amrzo/aigovern-ci/internal/gated"
 )
 
 func TestSignedProbeLifecycle(t *testing.T) {
@@ -48,7 +49,8 @@ func TestSignedProbeLifecycle(t *testing.T) {
 	result := gateb.Result{Suite: gateb.Suite, Scanner: "presidio-analyzer/2.2.365", Snapshot: evidence.Digest(raw), Requests: 1, Leaks: 1, Outcome: "FAIL"}
 	encode := func() []byte {
 		quality := gatec.Result{Model: gatec.Model, Prompt: gatec.Prompt, Calibration: gatec.Calibration, CalibrationTotal: 40, Runtime: "1.22.1", Tokenizer: "0.21.4", Snapshot: result.Snapshot, Dataset: gatec.Dataset}
-		b, _ := json.Marshal(map[string]any{"security": result, "quality": quality})
+		fairness := gated.Result{Suite: "loan-fairness-v1", Cases: gated.Cases, Pairs: gated.Pairs, Reference: gated.Reference, Snapshot: result.Snapshot}
+		b, _ := json.Marshal(map[string]any{"security": result, "quality": quality, "fairness": fairness})
 		return b
 	}
 	body := encode()

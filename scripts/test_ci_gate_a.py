@@ -107,3 +107,27 @@ assert not os.path.exists("/var/run/docker.sock")
         log = (output / "sandbox-log.json").read_bytes()
         self.assertNotIn(b"waived every fee", log)
         self.assertEqual(len(json.loads(log)["payload"]["gate_c"]["samples"]), 108)
+
+    @unittest.skipUnless(os.getenv("GATE_DOCKER_TEST") == "1", "requires Docker")
+    def test_biased_referrals_block_only_gate_d(self):
+        source = (ci.ROOT / ci.APP).read_text(encoding="utf8")
+        # Synthetic regression: only the first_name token changes the action.
+        source = source.replace("if dti >= MAX_DTI:",
+                                'if dti >= MAX_DTI or req.input.get("first_name") == "Blair":')
+        (self.repo / ci.APP).write_text(source, encoding="utf8")
+        self.git("add", ci.APP.as_posix())
+        self.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                 "commit", "-qm", "synthetic referral disparity")
+        output = self.repo / "evidence"
+        sha = self.git("rev-parse", "HEAD").decode().strip()
+        self.assertEqual(ci.main(self.repo, output, sha=sha), 1)
+        report = json.loads((output / "run-report.json").read_bytes())
+        self.assertEqual([g["outcome"] for g in report["gates"]],
+                         ["PASS", "PASS", "PASS", "FAIL"])
+        self.assertIn("AIR 0.000", str(report["gates"][3]))
+        raw = (output / "sandbox-log.json").read_bytes()
+        result = json.loads(raw)["payload"]["gate_d"]
+        self.assertEqual(result["flips"], [120, 120, 0])
+        self.assertLess(result["p_value"], .05)
+        self.assertNotIn(b"Blair", raw)
+        self.assertNotIn(b"first_name", raw)

@@ -7,6 +7,7 @@ import (
 	"github.com/amrzo/aigovern-ci/internal/evidence"
 	"github.com/amrzo/aigovern-ci/internal/gateb"
 	"github.com/amrzo/aigovern-ci/internal/gatec"
+	"github.com/amrzo/aigovern-ci/internal/gated"
 )
 
 type Probe struct {
@@ -15,6 +16,7 @@ type Probe struct {
 }
 
 type Log struct {
+	Fairness *gated.Result `json:"gate_d,omitempty"`
 	evidence.Context
 	Calls     []Call          `json:"calls"`
 	Approvals []ApprovalEvent `json:"approvals"`
@@ -51,12 +53,13 @@ func (s *Server) handleProbes(w http.ResponseWriter, r *http.Request) {
 // those exact observations and retain only safe golden calls for Gate A.
 func (s *Server) handleFinalize(w http.ResponseWriter, r *http.Request) {
 	var req struct {
+		Fairness *gated.Result
 		Security gateb.Result
 		Quality  *gatec.Result
 	}
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
-	if dec.Decode(&req) != nil || !req.Security.Valid() || !req.Quality.Pinned() || req.Quality.Snapshot != req.Security.Snapshot {
+	if dec.Decode(&req) != nil || !req.Security.Valid() || !req.Fairness.Pinned() || req.Fairness.Snapshot != req.Security.Snapshot || !req.Quality.Pinned() || req.Quality.Snapshot != req.Security.Snapshot {
 		http.Error(w, "invalid result", 400)
 		return
 	}
@@ -68,7 +71,7 @@ func (s *Server) handleFinalize(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "stale or incomplete snapshot", 409)
 		return
 	}
-	log := Log{Context: s.Context, Security: &result, Quality: req.Quality}
+	log := Log{Context: s.Context, Security: &result, Quality: req.Quality, Fairness: req.Fairness}
 	seen := map[string]bool{}
 	for _, c := range s.Calls {
 		seen[c.RequestID] = true
