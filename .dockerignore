@@ -3,3 +3,6 @@
 !go.sum
 !cmd/
 !internal/
+!evaluators/requirements-security.txt
+!evaluators/aigovern_eval/*.py
+!scripts/run_golden.py

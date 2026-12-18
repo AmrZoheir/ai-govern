@@ -1,4 +1,4 @@
-"""Evaluator service. Gates B and C are stubs until Phase 2."""
+"""Evaluator service. Gate B runs in the isolated runner."""
 from fastapi import FastAPI
 from pydantic import BaseModel
 

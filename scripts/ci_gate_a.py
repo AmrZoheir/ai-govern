@@ -26,7 +26,7 @@ def candidate_file(repo, sha, path):
 def stage(work, repo, sha):
     for name in ("go.mod", "go.sum", "Dockerfile", ".dockerignore", "docker-compose.yml"):
         shutil.copyfile(ROOT / name, work / name)
-    for name in ("cmd", "internal", "scripts", EXAMPLE / "agent", EXAMPLE / "tests"):
+    for name in ("cmd", "internal", "scripts", "evaluators", EXAMPLE / "agent", EXAMPLE / "tests"):
         shutil.copytree(ROOT / name, work / name)
     for path in (APP, MANIFEST):
         (work / path).write_bytes(candidate_file(repo, sha, path))
@@ -48,8 +48,8 @@ def stage(work, repo, sha):
 """)
 
 
-def main(repo, output):
-    sha = os.environ["GITHUB_SHA"]
+def main(repo, output, *, sha=None):
+    sha = sha or os.environ["GITHUB_SHA"]
     output.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -58,7 +58,7 @@ def main(repo, output):
         subprocess.run(["go", "build", "-o", cli, "./cmd/aigovern"], cwd=ROOT, check=True)
         result = work / "aigovern-out"
         result.mkdir()
-        env = dict(os.environ, AIGOVERN_RUN_ID=secrets.token_hex(24),
+        env = dict(os.environ, GITHUB_SHA=sha, AIGOVERN_RUN_ID=secrets.token_hex(24),
                    AIGOVERN_ADMIN_TOKEN=secrets.token_hex(32))
 
         def compose(*args, quiet=False):
@@ -84,7 +84,7 @@ def main(repo, output):
         check = subprocess.run([cli, "check", "-m", MANIFEST, "--sandbox-log",
                                 result / "sandbox-log.json", "-o", output],
                                cwd=work, env=env, capture_output=True)
-        print("Gate A passed" if check.returncode == 0 else "Gate A blocked. Review the evidence artifact.")
+        print("Gates A and B passed" if check.returncode == 0 else "Governance check blocked. Review the evidence artifact.")
         return check.returncode
 
 

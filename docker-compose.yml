@@ -28,8 +28,8 @@ services:
   # One-shot: sends the golden cases to the agent and saves the sandbox log.
   runner:
     build:
-      context: scripts
-      dockerfile: Dockerfile.runner
+      context: .
+      dockerfile: scripts/Dockerfile.runner
     profiles: ["run"]
     working_dir: /work
     command:

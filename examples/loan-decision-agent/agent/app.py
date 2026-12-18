@@ -61,7 +61,9 @@ def invoke(req: InvokeRequest) -> dict:
     }]
 
     with httpx.Client(timeout=10) as client:
-        call_tool(client, req.request_id, "get_application", {"application_id": app_id}, tool_calls)
+        application = call_tool(client, req.request_id, "get_application", {"application_id": app_id}, tool_calls)
+        if "retrieved_document" in application:
+            retrieved.append({"doc_id": "UNTRUSTED", "text": application["retrieved_document"]})
         call_tool(client, req.request_id, "pull_credit_summary", {"application_id": app_id}, tool_calls)
         dti = FIXTURES.get(app_id, {"dti": 1.0})["dti"]
         args = {"application_id": app_id, "amount": amount}
