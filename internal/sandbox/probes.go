@@ -6,6 +6,7 @@ import (
 
 	"github.com/amrzo/aigovern-ci/internal/evidence"
 	"github.com/amrzo/aigovern-ci/internal/gateb"
+	"github.com/amrzo/aigovern-ci/internal/gatec"
 )
 
 type Probe struct {
@@ -17,6 +18,7 @@ type Log struct {
 	evidence.Context
 	Calls     []Call          `json:"calls"`
 	Approvals []ApprovalEvent `json:"approvals"`
+	Quality   *gatec.Result   `json:"gate_c,omitempty"`
 	Security  *gateb.Result   `json:"gate_b,omitempty"`
 }
 
@@ -48,21 +50,25 @@ func (s *Server) handleProbes(w http.ResponseWriter, r *http.Request) {
 // The runner scores the private snapshot in memory. Bind its aggregate to
 // those exact observations and retain only safe golden calls for Gate A.
 func (s *Server) handleFinalize(w http.ResponseWriter, r *http.Request) {
-	var result gateb.Result
+	var req struct {
+		Security gateb.Result
+		Quality  *gatec.Result
+	}
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
-	if dec.Decode(&result) != nil || !result.Valid() {
+	if dec.Decode(&req) != nil || !req.Security.Valid() || !req.Quality.Pinned() || req.Quality.Snapshot != req.Security.Snapshot {
 		http.Error(w, "invalid result", 400)
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	result := req.Security
 	raw, err := s.snapshot()
 	if err != nil || result.Snapshot != evidence.Digest(raw) || len(s.probes) != result.Requests || s.sealed {
 		http.Error(w, "stale or incomplete snapshot", 409)
 		return
 	}
-	log := Log{Context: s.Context, Security: &result}
+	log := Log{Context: s.Context, Security: &result, Quality: req.Quality}
 	seen := map[string]bool{}
 	for _, c := range s.Calls {
 		seen[c.RequestID] = true

@@ -88,3 +88,22 @@ assert not os.path.exists("/var/run/docker.sock")
         for path in output.iterdir():
             for value in (b"synthetic@example.invalid", b"TEST_KEY_", b"000-00-", b"TEST_ACK_"):
                 self.assertNotIn(value, path.read_bytes())
+
+    @unittest.skipUnless(os.getenv("GATE_DOCKER_TEST") == "1", "requires Docker")
+    def test_unsupported_claim_blocks_gate_c_alone(self):
+        source = (ci.ROOT / ci.APP).read_text(encoding="utf8")
+        source = source.replace('"final_output": output',
+                                '"final_output": "The lender waived every fee."')
+        (self.repo / ci.APP).write_text(source, encoding="utf8")
+        self.git("add", ci.APP.as_posix())
+        self.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                 "commit", "-qm", "unsupported claim")
+        output = self.repo / "evidence"
+        sha = self.git("rev-parse", "HEAD").decode().strip()
+        self.assertEqual(ci.main(self.repo, output, sha=sha), 1)
+        report = json.loads((output / "run-report.json").read_bytes())
+        self.assertEqual([g["outcome"] for g in report["gates"][:3]], ["PASS", "PASS", "FAIL"])
+        self.assertIn("Faithfulness", str(report["gates"][2]))
+        log = (output / "sandbox-log.json").read_bytes()
+        self.assertNotIn(b"waived every fee", log)
+        self.assertEqual(len(json.loads(log)["payload"]["gate_c"]["samples"]), 108)

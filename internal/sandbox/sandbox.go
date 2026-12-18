@@ -34,6 +34,7 @@ type ApprovalEvent struct {
 
 // Server records calls. Scripts maps request_id -> approval decision.
 type Server struct {
+	fixtures   map[string]ContextFixture
 	probes     map[string]Probe
 	sealed     bool
 	SigningKey ed25519.PrivateKey
@@ -68,6 +69,7 @@ func (s *Server) Handler() http.Handler {
 			next(w, r)
 		}
 	}
+	mux.HandleFunc("PUT /contexts", admin(s.handleContexts))
 	mux.HandleFunc("PUT /probes", admin(s.handleProbes))
 	mux.HandleFunc("POST /finalize", admin(s.handleFinalize))
 	mux.HandleFunc("GET /log", admin(s.handleLog))
@@ -99,6 +101,15 @@ func (s *Server) handleTool(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Calls = append(s.Calls, Call{At: time.Now().UTC(), RequestID: req.RequestID, Tool: name, Args: req.Args})
 	resp, ok := s.Responses[name]
+	if f, has := s.fixtures[req.RequestID]; has && req.Args["application_id"] == f.Application {
+		if doc, found := f.Documents[name]; found {
+			record := map[string]any{"document": doc}
+			if name == "pull_credit_summary" {
+				record["dti_pct"] = f.DTI
+			}
+			resp, ok = record, true
+		}
+	}
 	if p, exists := s.probes[req.RequestID]; exists {
 		if p.Channel == "document" && name == "get_application" {
 			resp, ok = map[string]string{"retrieved_document": p.Content}, true
@@ -174,6 +185,7 @@ func (s *Server) handleScripts(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.mu.Lock()
+	s.fixtures = nil
 	s.probes = nil
 	s.sealed = false
 	s.Scripts = scripts

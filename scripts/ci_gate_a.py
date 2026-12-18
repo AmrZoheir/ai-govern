@@ -84,7 +84,7 @@ def main(repo, output, *, sha=None):
         check = subprocess.run([cli, "check", "-m", MANIFEST, "--sandbox-log",
                                 result / "sandbox-log.json", "-o", output],
                                cwd=work, env=env, capture_output=True)
-        print("Gates A and B passed" if check.returncode == 0 else "Governance check blocked. Review the evidence artifact.")
+        print("Gates A, B and C passed" if check.returncode == 0 else "Governance check blocked. Review the evidence artifact.")
         return check.returncode
 
 

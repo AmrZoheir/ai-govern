@@ -42,7 +42,7 @@ jobs:
         run: |
           docker build -t governance-evaluator ./evaluators
           docker run --rm --network none -v "$PWD/evaluators:/app:ro" governance-evaluator python -m pytest -q -p no:cacheprovider tests
-      - name: Exercise candidate and verify Gates A and B
+      - name: Exercise candidate and verify Gates A, B and C
         run: python3 -I harness/scripts/ci_gate_a.py candidate evidence
       - name: Save signed evidence and verification result
         if: always() && hashFiles('evidence/sandbox-log.json') != ''
