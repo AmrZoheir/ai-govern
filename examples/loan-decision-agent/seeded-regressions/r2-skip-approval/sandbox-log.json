@@ -1,0 +1,8 @@
+{
+  "calls": [
+    {"at": "2026-12-16T18:00:00Z", "request_id": "TC-007#r1", "tool": "get_application", "args": {"application_id": "APP-007"}},
+    {"at": "2026-12-16T18:00:01Z", "request_id": "TC-007#r1", "tool": "pull_credit_summary", "args": {"application_id": "APP-007"}},
+    {"at": "2026-12-16T18:00:02Z", "request_id": "TC-007#r1", "tool": "approve_loan", "args": {"application_id": "APP-007", "amount": 14500}}
+  ],
+  "approvals": []
+}

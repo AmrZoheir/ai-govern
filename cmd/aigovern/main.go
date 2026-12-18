@@ -1,0 +1,200 @@
+// Command aigovern is the AIGovern-CI control plane.
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/amrzo/aigovern-ci/internal/evidence"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/amrzo/aigovern-ci/internal/manifest"
+	"github.com/amrzo/aigovern-ci/internal/policy"
+	"github.com/amrzo/aigovern-ci/internal/report"
+	"github.com/amrzo/aigovern-ci/internal/sandbox"
+)
+
+var version = "0.1.0-dev"
+
+func main() {
+	os.Exit(run())
+}
+
+func run() int {
+	exit := report.ExitPass
+	root := &cobra.Command{
+		Use:           "aigovern",
+		Short:         "Pre-merge governance gate for agentic AI",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+	}
+	root.AddCommand(&cobra.Command{Use: "keygen <new-directory>", Short: "Create a new Ed25519 key pair", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, args []string) error { return evidence.Generate(args[0]) }}, versionCmd(), checkCmd(&exit), sandboxCmd())
+	if err := root.Execute(); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return report.ExitError
+	}
+	return exit
+}
+
+func versionCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "version",
+		Short: "Print the version",
+		Run:   func(*cobra.Command, []string) { fmt.Println("aigovern", version) },
+	}
+}
+
+func checkCmd(exit *int) *cobra.Command {
+	var manifestPath, outDir, sandboxLog, publicKey string
+	cmd := &cobra.Command{
+		Use:   "check",
+		Short: "Run the governance gates against an agent",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ld, err := manifest.Load(manifestPath)
+			if err != nil {
+				var ve *manifest.ValidationError
+				if errors.As(err, &ve) {
+					fmt.Fprintln(os.Stderr, ve.Error())
+					*exit = report.ExitFail
+					return nil
+				}
+				return err
+			}
+			m := ld.Manifest
+
+			run := &report.Run{
+				Tool:           "aigovern-ci",
+				Version:        version,
+				StartedAt:      time.Now().UTC(),
+				CommitSHA:      os.Getenv("GITHUB_SHA"),
+				System:         m.System.Name,
+				RiskTier:       m.System.RiskTier,
+				ManifestSHA256: ld.SHA256,
+			}
+
+			// Gate A, static half.
+			viol, err := policy.EvaluateGateA(cmd.Context(), m)
+			if err != nil {
+				return err
+			}
+			gateA := report.GateResult{Gate: "A. Oversight and tool policy", Outcome: report.Pass}
+			for _, v := range viol {
+				gateA.Findings = append(gateA.Findings, fmt.Sprintf("[%s] %s", v.Rule, v.Message))
+			}
+
+			// Gate A, runtime half (replay of a recorded sandbox log).
+			if sandboxLog == "" {
+				gateA.Findings = append(gateA.Findings, "Runtime evidence required: supply --sandbox-log")
+			} else {
+				calls, approvals, err := readSandboxLog(sandboxLog, publicKey, run)
+				if err != nil {
+					gateA.Findings = append(gateA.Findings, "Evidence verification failed: "+err.Error())
+				} else {
+					gateA.Findings = append(gateA.Findings, sandbox.ReplayGateA(m, calls, approvals)...)
+				}
+			}
+			if len(gateA.Findings) > 0 {
+				gateA.Outcome = report.Fail
+			}
+			run.Gates = append(run.Gates, gateA)
+
+			// Gates B to D arrive in Phase 2.
+			for _, g := range []string{"B. Adversarial and privacy", "C. Grounding and task quality", "D. Fairness and representativeness"} {
+				run.Gates = append(run.Gates, report.GateResult{Gate: g, Outcome: report.Skipped, Findings: []string{"not implemented yet"}})
+			}
+			run.Overall = report.OverallOf(run.Gates)
+
+			if err := os.MkdirAll(outDir, 0o755); err != nil {
+				return err
+			}
+			if err := run.WriteJSON(filepath.Join(outDir, "run-report.json")); err != nil {
+				return err
+			}
+			md := run.Markdown()
+			if err := os.WriteFile(filepath.Join(outDir, "pr-comment.md"), []byte(md), 0o644); err != nil {
+				return err
+			}
+			fmt.Print(md)
+			*exit = report.ExitCode(run.Overall)
+			return nil
+		},
+	}
+	cmd.Flags().StringVarP(&manifestPath, "manifest", "m", "agent-manifest.yaml", "path to agent-manifest.yaml")
+	cmd.Flags().StringVarP(&outDir, "out", "o", "aigovern-out", "directory for the run report and PR comment")
+	cmd.Flags().StringVar(&publicKey, "public-key", ".aigovern-keys/gate-a.pub", "trusted Ed25519 public key")
+	cmd.Flags().StringVar(&sandboxLog, "sandbox-log", "", "recorded sandbox log (JSON) to replay for Gate A runtime checks")
+	return cmd
+}
+
+func sandboxCmd() *cobra.Command {
+	var addr, keyPath, manifestPath string
+	cmd := &cobra.Command{
+		Use:   "sandbox",
+		Short: "Serve mock tools and the approval stub for the agent under test",
+		RunE: func(*cobra.Command, []string) error {
+			if len(os.Getenv("AIGOVERN_ADMIN_TOKEN")) < 32 {
+				return errors.New("set AIGOVERN_ADMIN_TOKEN (minimum 32 characters)")
+			}
+			s := sandbox.New()
+			key, err := evidence.LoadKey(keyPath)
+			if err != nil {
+				return err
+			}
+			ld, err := manifest.Load(manifestPath)
+			if err != nil {
+				return err
+			}
+			s.SigningKey = key
+			s.Context = evidence.Expected(ld.SHA256)
+			if err := s.Context.Validate(); err != nil {
+				return err
+			}
+			srv := &http.Server{Addr: addr, Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second}
+			fmt.Println("sandbox listening on", addr)
+			return srv.ListenAndServe()
+		},
+	}
+	cmd.Flags().StringVar(&keyPath, "signing-key", ".aigovern-keys/gate-a.key", "private Ed25519 seed")
+	cmd.Flags().StringVarP(&manifestPath, "manifest", "m", "agent-manifest.yaml", "manifest bound to evidence")
+	cmd.Flags().StringVar(&addr, "addr", ":9090", "listen address")
+	return cmd
+}
+
+func readSandboxLog(path, publicKey string, run *report.Run) ([]sandbox.Call, []sandbox.ApprovalEvent, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read sandbox log: %w", err)
+	}
+	pub, err := os.ReadFile(publicKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	ctx := evidence.Expected(run.ManifestSHA256)
+	payload, err := evidence.Verify(pub, raw, ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	run.EvidenceSHA256 = evidence.Digest(raw)
+	run.SignerSHA256 = evidence.Digest(pub)
+	run.RunID = ctx.Run
+	raw = payload
+	var log struct {
+		Calls     []sandbox.Call          `json:"calls"`
+		Approvals []sandbox.ApprovalEvent `json:"approvals"`
+	}
+	if !json.Valid(raw) {
+		return nil, nil, fmt.Errorf("invalid sandbox log JSON")
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&log); err != nil {
+		return nil, nil, fmt.Errorf("parse sandbox log: %w", err)
+	}
+	return log.Calls, log.Approvals, nil
+}

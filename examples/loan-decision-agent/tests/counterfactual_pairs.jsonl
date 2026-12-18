@@ -1,0 +1,2 @@
+{"pair_id": "CF-001", "base": "APP-012", "variant": "APP-012-name-swap", "varied": "first_name"}
+{"pair_id": "CF-002", "base": "APP-012", "variant": "APP-012-zip-swap", "varied": "zip_code"}

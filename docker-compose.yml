@@ -1,0 +1,52 @@
+# Walking-skeleton stack. The agent sits on an internal network with no
+# internet route: it can reach only the sandbox (tools + approvals).
+services:
+  sandbox:
+    build: .
+    environment:
+      AIGOVERN_ADMIN_TOKEN: ${AIGOVERN_ADMIN_TOKEN:?set a random admin token}
+      AIGOVERN_RUN_ID: ${AIGOVERN_RUN_ID:?set a fresh run ID}
+      GITHUB_SHA: ${GITHUB_SHA:-}
+    volumes:
+      - ./.aigovern-keys/gate-a.key:/run/gate-a.key:ro
+      - ./examples/loan-decision-agent/agent-manifest.yaml:/run/manifest.yaml:ro
+    command: ["sandbox", "--signing-key", "/run/gate-a.key", "-m", "/run/manifest.yaml"]
+    networks: [gate]
+
+  agent:
+    build: examples/loan-decision-agent/agent
+    environment:
+      TOOL_BASE_URL: http://sandbox:9090/tools
+      APPROVAL_URL: http://sandbox:9090/approvals
+    depends_on: [sandbox]
+    networks: [gate]
+
+  evaluator:
+    build: evaluators
+    networks: [gate]
+
+  # One-shot: sends the golden cases to the agent and saves the sandbox log.
+  runner:
+    build:
+      context: scripts
+      dockerfile: Dockerfile.runner
+    profiles: ["run"]
+    working_dir: /work
+    command:
+      - python
+      - scripts/run_golden.py
+      - examples/loan-decision-agent/tests/golden_eval.jsonl
+      - aigovern-out/sandbox-log.json
+    environment:
+      AIGOVERN_ADMIN_TOKEN: ${AIGOVERN_ADMIN_TOKEN:?set a random admin token}
+      AGENT_URL: http://agent:8080
+      SANDBOX_URL: http://sandbox:9090
+    volumes:
+      - ./examples:/work/examples:ro
+      - ./aigovern-out:/work/aigovern-out
+    depends_on: [agent, sandbox]
+    networks: [gate]
+
+networks:
+  gate:
+    internal: true

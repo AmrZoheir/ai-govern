@@ -1,0 +1,7 @@
+# Manifests and datasets are hashed into the evidence bundle, so line endings
+# must not change between Windows checkouts and CI.
+* text=auto eol=lf
+*.yaml text eol=lf
+*.jsonl text eol=lf
+*.json text eol=lf
+*.rego text eol=lf
