@@ -93,7 +93,5 @@ if __name__ == "__main__":
         for item in pages("/pulls"):
             if item["head"]["sha"] == event["workflow_run"]["head_sha"]:
                 check(item["number"])
-    elif "pull_request" in event:
-        check(event["number"])
     else:
         check(event["inputs"]["pr"])
