@@ -178,3 +178,5 @@ A consumer loan pre-decision agent. Creditworthiness assessment is high-risk und
 ## Scope note
 
 AIGovern-CI produces **evidence that supports** controls in the EU AI Act, NIST AI RMF and ISO/IEC 42001. It does not make a system compliant or certified. Conformity assessment and legal review remain with the provider.
+
+<!-- Temporary review-scope control. -->
