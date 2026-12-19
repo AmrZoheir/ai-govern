@@ -1,3 +1,4 @@
+# Temporary workflow approval verification only.
 name: Agent governance
 on:
   pull_request:
