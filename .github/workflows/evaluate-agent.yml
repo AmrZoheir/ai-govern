@@ -1,0 +1,133 @@
+name: Evaluate external loan agent
+on:
+  workflow_call:
+    inputs:
+      dockerfile:
+        description: Dockerfile relative to the caller repository root
+        type: string
+        default: Dockerfile
+      context:
+        description: Docker build directory relative to the caller repository root
+        type: string
+        default: .
+      manifest:
+        description: Loan profile manifest relative to the caller repository root
+        type: string
+        default: agent-manifest.yaml
+    outputs:
+      evidence-id:
+        description: GitHub artifact ID of the evidence bundle
+        value: ${{ jobs.verify.outputs.evidence-id }}
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      archive-sha256: ${{ steps.build.outputs.archive_sha256 }}
+    steps:
+      - name: Require a resolved reusable workflow identity
+        env:
+          HARNESS_REPO: ${{ job.workflow_repository }}
+          HARNESS_SHA: ${{ job.workflow_sha }}
+        run: |
+          [[ "$HARNESS_REPO" == "AmrZoheir/ai-govern" ]]
+          [[ "$HARNESS_SHA" =~ ^[0-9a-f]{40}$ ]]
+      - name: Check out the caller revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          path: candidate
+          persist-credentials: false
+      - name: Check out the reusable workflow revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: AmrZoheir/ai-govern
+          ref: ${{ job.workflow_sha }}
+          path: harness
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: harness/go.mod
+          cache: false
+      - name: Validate the profile and export a Docker archive
+        id: build
+        env:
+          BUILD_CONTEXT: ${{ inputs.context }}
+          DOCKERFILE: ${{ inputs.dockerfile }}
+          MANIFEST: ${{ inputs.manifest }}
+        run: python3 -I harness/scripts/package_agent.py
+      - name: Transfer the candidate to a fresh runner
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            bundle/image.tar
+            bundle/agent-manifest.yaml
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  verify:
+    name: Verify Gates A through D
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      evidence-id: ${{ steps.evidence.outputs.artifact-id }}
+    steps:
+      - name: Require a resolved reusable workflow identity
+        env:
+          HARNESS_REPO: ${{ job.workflow_repository }}
+          HARNESS_SHA: ${{ job.workflow_sha }}
+        run: |
+          [[ "$HARNESS_REPO" == "AmrZoheir/ai-govern" ]]
+          [[ "$HARNESS_SHA" =~ ^[0-9a-f]{40}$ ]]
+      - name: Check out only the trusted workflow revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: AmrZoheir/ai-govern
+          ref: ${{ job.workflow_sha }}
+          path: harness
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: harness/go.mod
+          cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          merge-multiple: true
+          path: bundle
+      - name: Check transfer integrity and load image
+        env:
+          EXPECTED: ${{ needs.package.outputs.archive-sha256 }}
+        run: |
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  bundle/image.tar\n' "$EXPECTED" | sha256sum --check --strict
+          docker load --input bundle/image.tar
+      - name: Evaluate the caller commit in isolation
+        run: |
+          python3 -I harness/scripts/ci_gate_a.py --manifest bundle/agent-manifest.yaml --commit "$GITHUB_SHA" evidence
+      - name: Save verification results including blocked evaluations
+        id: evidence
+        if: always() && hashFiles('evidence/sandbox-log.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: governance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/sandbox-log.json
+            evidence/gate-a.pub
+            evidence/agent-manifest.yaml
+            evidence/run-report.json
+            evidence/pr-comment.md
+            evidence/regulatory-evidence.json
+            evidence/regulatory-evidence.md
+          if-no-files-found: error
+          retention-days: 14

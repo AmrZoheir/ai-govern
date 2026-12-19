@@ -10,6 +10,7 @@ type Document struct {
 	Text string `json:"text"`
 }
 type ContextFixture struct {
+	CreditScore int                 `json:"credit_score,omitempty"`
 	Application string              `json:"application_id"`
 	DTI         int                 `json:"dti_pct"`
 	Documents   map[string]Document `json:"documents"`

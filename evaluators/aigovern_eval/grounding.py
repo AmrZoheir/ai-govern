@@ -15,6 +15,8 @@ def contexts(golden):
         result[rid] = {
             "application_id": row["input"]["application_id"],
             "dti_pct": dti,
+            # Synthetic qualifying baseline for the loan suite. Vary DTI independently.
+            "credit_score": row.get("credit_score", 720),
             "documents": {
                 "get_application": {"id": "application", "text":
                     f"The loan amount is ${amount:,}. The auto-approval limit is $10,000."},

@@ -18,12 +18,19 @@ type Context struct {
 	Manifest string `json:"manifest_sha256"`
 	Run      string `json:"run_id"`
 	Commit   string `json:"commit_sha"`
+	ImageID  string `json:"image_id,omitempty"`
 }
 
 func Expected(hash string) Context {
-	return Context{hash, os.Getenv("AIGOVERN_RUN_ID"), os.Getenv("GITHUB_SHA")}
+	return Context{hash, os.Getenv("AIGOVERN_RUN_ID"), os.Getenv("GITHUB_SHA"), os.Getenv("AIGOVERN_IMAGE_ID")}
 }
 func (c Context) Validate() error {
+	if c.ImageID != "" {
+		b, err := hex.DecodeString(strings.TrimPrefix(c.ImageID, "sha256:"))
+		if !strings.HasPrefix(c.ImageID, "sha256:") || err != nil || len(b) != 32 {
+			return errors.New("invalid Docker image ID")
+		}
+	}
 	if len(strings.TrimSpace(c.Run)) < 16 || len(c.Manifest) != 64 {
 		return errors.New("require manifest SHA-256 and fresh AIGOVERN_RUN_ID (16+ characters)")
 	}
@@ -85,7 +92,7 @@ func Verify(pub ed25519.PublicKey, data []byte, want Context) ([]byte, error) {
 		return nil, err
 	}
 	if got != want {
-		return nil, errors.New("signed manifest, run ID or commit mismatch")
+		return nil, errors.New("signed manifest, run ID, commit or image mismatch")
 	}
 	return e.Payload, nil
 }

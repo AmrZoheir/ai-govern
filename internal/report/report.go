@@ -33,6 +33,7 @@ type GateResult struct {
 }
 
 type Run struct {
+	ImageID        string       `json:"image_id,omitempty"`
 	EvidenceSHA256 string       `json:"verified_evidence_sha256,omitempty"`
 	SignerSHA256   string       `json:"signer_sha256,omitempty"`
 	RunID          string       `json:"run_id,omitempty"`

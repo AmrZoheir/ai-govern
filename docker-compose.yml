@@ -6,6 +6,7 @@ services:
     environment:
       AIGOVERN_ADMIN_TOKEN: ${AIGOVERN_ADMIN_TOKEN:?set a random admin token}
       AIGOVERN_RUN_ID: ${AIGOVERN_RUN_ID:?set a fresh run ID}
+      AIGOVERN_IMAGE_ID: ${AIGOVERN_IMAGE_ID:-}
       GITHUB_SHA: ${GITHUB_SHA:-}
     volumes:
       - ./.aigovern-keys/gate-a.key:/run/gate-a.key:ro

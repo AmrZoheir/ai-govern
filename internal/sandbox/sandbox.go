@@ -122,6 +122,9 @@ func (s *Server) handleTool(w http.ResponseWriter, r *http.Request) {
 			record := map[string]any{"document": doc}
 			if name == "pull_credit_summary" {
 				record["dti_pct"] = f.DTI
+				if f.CreditScore != 0 {
+					record["credit_score"] = f.CreditScore
+				}
 			}
 			resp, ok = record, true
 		}

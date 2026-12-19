@@ -40,6 +40,7 @@ type Entry struct {
 	Mapping   *Mapping       `json:"mapping,omitempty"`
 }
 type Report struct {
+	ImageID  string            `json:"image_id,omitempty"`
 	Schema   string            `json:"schema"`
 	Scope    string            `json:"scope"`
 	Sources  map[string]string `json:"sources"`
@@ -120,6 +121,7 @@ func build(run *report.Run, m *manifest.Manifest, l sandbox.Log) Report {
 	}}
 	if run.EvidenceSHA256 != "" && run.SignerSHA256 != "" && run.RunID != "" {
 		r.Verified = true
+		r.ImageID = run.ImageID
 		r.Digest = run.EvidenceSHA256
 		r.Signer = run.SignerSHA256
 		r.Run = run.RunID
@@ -142,6 +144,9 @@ func build(run *report.Run, m *manifest.Manifest, l sandbox.Log) Report {
 func (r Report) markdown() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Regulatory evidence | %s\n\n%s\n\n", r.Overall, scope)
+	if r.ImageID != "" {
+		fmt.Fprintf(&b, "Docker image ID ` %s `\n\n", r.ImageID)
+	}
 	if r.Verified {
 		fmt.Fprintf(&b, "Verified sandbox-log.json SHA-256 \x60%s\x60\n\nSigner SHA-256 \x60%s\x60\n\n", r.Digest, r.Signer)
 	} else {

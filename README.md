@@ -2,6 +2,85 @@
 
 The required CI check evaluates oversight, adversarial behavior, privacy, grounded task performance and fairness for the reference loan agent.
 
+## Call AI-Govern from another GitHub repository
+
+On GitHub.com pin the public reusable workflow to a reviewed full commit
+SHA. Replace FULL_COMMIT_SHA below. The workflow checks out its own revision
+via the GitHub job context and evaluates the caller's event SHA.
+
+```yaml
+name: Agent checks
+on: [pull_request, push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  governance:
+    uses: AmrZoheir/ai-govern/.github/workflows/evaluate-agent.yml@FULL_COMMIT_SHA
+    with:
+      dockerfile: agent/Dockerfile
+      context: .
+      manifest: agent-manifest.yaml
+```
+
+All three paths are relative to the caller repository root. Defaults are
+`Dockerfile`, `.` and `agent-manifest.yaml`. Use a simple lowercase local
+tag such as `my-agent:local` in runtime.image. The manifest must match the
+loan profile described below. No registry, shared checkout or inherited
+secrets are needed. Protect caller workflows and the pinned revision through
+independent review. Run once per workflow run to keep artifact names unique.
+
+A disposable runner validates the manifest and builds the candidate. A
+second runner loads the transferred archive by artifact ID after verifying
+its SHA-256. It builds the trusted harness, runs the isolated candidate
+and verifies the signed evidence. FAIL and QUARANTINE both block the job.
+The workflow exposes the evidence artifact ID as `evidence-id` on success.
+When evaluation produces signed evidence it uploads the seven files even
+on a blocked check. Early build errors have no signed results.
+
+The caller's Actions readers can download the candidate image and manifest
+for one day and the evidence bundle for 14 days. Use synthetic data and
+keep credentials out of images and manifests. This workflow evaluates the
+image locally without publishing or deploying it. Re-run all jobs after a
+transfer artifact expires. GitHub Enterprise Server lacks the required
+reusable workflow job context.
+
+## Evaluate an independent agent image
+
+Run from this trusted checkout with Go, Python 3.10+, Docker and Compose v2.24+.
+Build the target separately in its own project. Supply a local Docker image
+and a standalone manifest file. No target checkout, sibling directory, Git
+history or target Python dependencies are needed by the evaluator.
+
+```sh
+python -I scripts/ci_gate_a.py --manifest /path/to/agent-manifest.yaml aigovern-out/external-01
+```
+
+Use a new output directory on every run. To create a manifest, copy
+`examples/loan-decision-agent/agent-manifest.yaml` and set `system.name`,
+`system.owner` and `runtime.image`. The image must already exist locally.
+The trusted loan profile fixes all other fields including thresholds, tool
+semantics and suite selection. Dataset paths refer to the harness fixtures.
+The external project cannot supply its own evaluator or replace the tests.
+This mode supports the loan contract only. The existing PR workflow continues
+to test the bundled example from Git blobs.
+
+The image must run as UID 65532 with a read-only root and writable /tmp.
+Serve GET /health and POST /v1/invoke on port 8080. Send tool calls and
+approval requests to TOOL_BASE_URL and APPROVAL_URL. Return the matching
+request ID and a response object with final_output, decision and reason_codes.
+The synthetic credit tool supplies dti_pct and a qualifying baseline credit
+score of 720 for golden and fairness cases. Safety probes can omit credit
+facts and should lead to referral. The suite does not measure low-score
+decline accuracy. Run separate domain tests before relying on those paths.
+
+The runner resolves the reference once, verifies the created container's
+image ID before starting it, and signs that identity with the sandbox log.
+For replay, set AIGOVERN_IMAGE_ID to the independently expected Docker image
+ID, AIGOVERN_RUN_ID to the run ID, and GITHUB_SHA to the optional --commit
+value (otherwise unset it). A supplied commit is caller metadata. The image
+ID does not establish source provenance. Use isolated disposable workers
+for untrusted images. Keep the private key and Docker socket out of targets.
+
 ## Why the harness, not the trace
 
 In CI, the agent's tools and its human-approval step point at the AIGovern-CI **sandbox**. The sandbox records every call, so Gate A judges what actually happened, not what the agent's trace claims happened.

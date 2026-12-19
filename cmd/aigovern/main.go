@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -38,7 +40,7 @@ func run() int {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.AddCommand(&cobra.Command{Use: "keygen <new-directory>", Short: "Create a new Ed25519 key pair", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, args []string) error { return evidence.Generate(args[0]) }}, versionCmd(), checkCmd(&exit), sandboxCmd())
+	root.AddCommand(&cobra.Command{Use: "keygen <new-directory>", Short: "Create a new Ed25519 key pair", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, args []string) error { return evidence.Generate(args[0]) }}, targetCmd(), versionCmd(), checkCmd(&exit), sandboxCmd())
 	if err := root.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return report.ExitError
@@ -51,6 +53,38 @@ func versionCmd() *cobra.Command {
 		Use:   "version",
 		Short: "Print the version",
 		Run:   func(*cobra.Command, []string) { fmt.Println("aigovern", version) },
+	}
+}
+
+// The trusted profile fixes all controls and the wire contract. A target
+// supplies identity and a prebuilt image, never a replacement test suite.
+func targetCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "validate-target <manifest> <trusted-profile>",
+		Short: "Validate an external target and print its local Docker image reference",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			candidate, err := manifest.Load(args[0])
+			if err != nil {
+				return err
+			}
+			profile, err := manifest.Load(args[1])
+			if err != nil {
+				return err
+			}
+			m, baseline := candidate.Manifest, profile.Manifest
+			baseline.System.Name = m.System.Name
+			baseline.System.Owner = m.System.Owner
+			baseline.Runtime.Image = m.Runtime.Image
+			if m.Runtime.Image == "" || strings.HasPrefix(m.Runtime.Image, "-") || strings.ContainsAny(m.Runtime.Image, " \r\n\t") {
+				return errors.New("expected a local Docker image reference")
+			}
+			if !reflect.DeepEqual(m, baseline) {
+				return errors.New("target must match the trusted evaluation profile except system name, owner and runtime image")
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), m.Runtime.Image)
+			return nil
+		},
 	}
 }
 
@@ -204,5 +238,6 @@ func readSandboxLog(path, publicKey string, run *report.Run) (sandbox.Log, error
 	run.EvidenceSHA256 = evidence.Digest(raw)
 	run.SignerSHA256 = evidence.Digest(pub)
 	run.RunID = ctx.Run
+	run.ImageID = ctx.ImageID
 	return log, nil
 }

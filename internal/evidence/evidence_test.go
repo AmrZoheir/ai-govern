@@ -30,7 +30,7 @@ func TestEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := Context{strings.Repeat("a", 64), "1234567890abcdef", "commit"}
+	ctx := Context{strings.Repeat("a", 64), "1234567890abcdef", "commit", ""}
 	signed, err := Sign(key, struct {
 		Context
 		Amount int
@@ -61,9 +61,10 @@ func TestEvidence(t *testing.T) {
 		{"unsigned", pub, raw, ctx}, {"forged", pub, forged, ctx},
 		{"changed amount", pub, bytes.Replace(signed, []byte("14500"), []byte("14501"), 1), ctx},
 		{"truncated", pub, signed[:20], ctx},
-		{"manifest", pub, signed, Context{strings.Repeat("b", 64), ctx.Run, ctx.Commit}},
-		{"run", pub, signed, Context{ctx.Manifest, "abcdef1234567890", ctx.Commit}},
-		{"commit", pub, signed, Context{ctx.Manifest, ctx.Run, "other"}},
+		{"manifest", pub, signed, Context{strings.Repeat("b", 64), ctx.Run, ctx.Commit, ""}},
+		{"run", pub, signed, Context{ctx.Manifest, "abcdef1234567890", ctx.Commit, ""}},
+		{"commit", pub, signed, Context{ctx.Manifest, ctx.Run, "other", ""}},
+		{"image", pub, signed, Context{ctx.Manifest, ctx.Run, ctx.Commit, "sha256:" + strings.Repeat("f", 64)}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := Verify(tc.key, tc.data, tc.want); err == nil {
