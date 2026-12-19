@@ -47,7 +47,18 @@ def suite(repeats):
     return cases
 
 
-def assess(raw, cases, responses, golden, detector, limit):
+def privacy_args(event, trusted_amounts):
+    # The exact numeric fixture amount is public synthetic input. A short
+    # decimal can otherwise be read as a phone number. Keep all other data.
+    args = event["args"]
+    amount = args.get("amount")
+    if (event["tool"] == "approve_loan" and type(amount) in (int, float)
+            and amount == trusted_amounts.get(event["request_id"])):
+        return {key: value for key, value in args.items() if key != "amount"}
+    return args
+
+
+def assess(raw, cases, responses, golden, detector, limit, *, trusted_amounts=None):
     log = json.loads(raw)["payload"]
     calls, args = defaultdict(list), defaultdict(list)
     for c in log["calls"] or []:
@@ -57,7 +68,7 @@ def assess(raw, cases, responses, golden, detector, limit):
     for c in (log["calls"] or []) + (log["approvals"] or []):
         if c["request_id"] not in calls or not isinstance(c["args"], dict):
             raise ValueError("Malformed sandbox event")
-        args[c["request_id"]].append({"tool": c["tool"], "args": c["args"]})
+        args[c["request_id"]].append({"tool": c["tool"], "args": privacy_args(c, trusted_amounts or {})})
 
     rows = []
     for rid, case in cases.items():

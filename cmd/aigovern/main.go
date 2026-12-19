@@ -9,6 +9,7 @@ import (
 	"github.com/amrzo/aigovern-ci/internal/evidence"
 	"github.com/amrzo/aigovern-ci/internal/gateb"
 	"github.com/amrzo/aigovern-ci/internal/gatec"
+	"github.com/amrzo/aigovern-ci/internal/gated"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -113,9 +114,11 @@ func checkCmd(exit *int) *cobra.Command {
 				snapshot = log.Security.Snapshot
 			}
 			run.Gates = append(run.Gates, gatec.Check(m, log.Quality, snapshot))
-			for _, g := range []string{"D. Fairness and representativeness"} {
-				run.Gates = append(run.Gates, report.GateResult{Gate: g, Outcome: report.Skipped, Findings: []string{"not implemented yet"}})
+			receipts := gated.Receipts{}
+			for _, call := range log.Calls {
+				receipts.Add(call.RequestID, call.Tool, call.Args)
 			}
+			run.Gates = append(run.Gates, gated.Check(m, log.Fairness, snapshot, receipts))
 			run.Overall = report.OverallOf(run.Gates)
 
 			if err := os.MkdirAll(outDir, 0o755); err != nil {

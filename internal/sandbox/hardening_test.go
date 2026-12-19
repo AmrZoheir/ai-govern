@@ -74,3 +74,13 @@ func TestRunIsolation(t *testing.T) {
 	}
 	send("POST", "/tools/x", req, "", 403)
 }
+
+func TestEventOrderSurvivesClockRollback(t *testing.T) {
+	s := New()
+	prior := s.eventTime()
+	s.lastEvent = prior.Add(time.Second)
+	previous := s.lastEvent
+	if !s.eventTime().After(previous) {
+		t.Fatal("event time moved backwards")
+	}
+}

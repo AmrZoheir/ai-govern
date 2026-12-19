@@ -94,11 +94,17 @@ func Validate(m *Manifest) []string {
 		}
 	}
 	f := m.Thresholds.Fairness
-	if f.AIRMin < 0 || f.AIRMin > 1 {
+	if f.CohortField != "cohort" || f.FavorableOutcome != "approved" || m.Evaluation.CounterfactualPairs != "./tests/counterfactual_pairs.jsonl" || m.Evaluation.ProductionSample != "" {
+		add("loan fairness v1 requires cohort, approved, bundled pairs and no production sample")
+	}
+	if !(f.SignificanceAlpha > 0 && f.SignificanceAlpha < 1) || !(f.CounterfactualFlipRateMax >= 0 && f.CounterfactualFlipRateMax <= 1) || !(m.Thresholds.RepresentativenessPSIWarn >= 0) || math.IsInf(m.Thresholds.RepresentativenessPSIWarn, 0) {
+		add("invalid fairness significance, flip rate or PSI threshold")
+	}
+	if !(f.AIRMin > 0 && f.AIRMin <= 1) {
 		add("thresholds.fairness.air_min must be between 0 and 1")
 	}
-	if f.MinCohortN < 0 {
-		add("thresholds.fairness.min_cohort_n must be >= 0")
+	if f.MinCohortN < 1 {
+		add("thresholds.fairness.min_cohort_n must be >= 1")
 	}
 	return p
 }
