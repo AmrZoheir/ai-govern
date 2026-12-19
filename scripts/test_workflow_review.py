@@ -37,6 +37,37 @@ class ReviewPolicyTest(unittest.TestCase):
             self.assertFalse(self.allowed(self.ok, dict(self.ok, state=state)))
         self.assertTrue(self.allowed(self.ok, dict(self.ok, state="COMMENTED")))
 
+    def test_copilot_identity_and_revision(self):
+        bot = {"type": "Bot", "id": 175728472, "login": "Copilot"}
+        approval = dict(self.ok, user=bot)
+        self.assertTrue(self.allowed(approval, write=False))
+        for change in ({"id": 999}, {"type": "User"}):
+            self.assertFalse(self.allowed(dict(approval, user=dict(bot, **change))))
+        for state in ("COMMENTED", "PENDING", "CHANGES_REQUESTED", "DISMISSED"):
+            self.assertFalse(self.allowed(dict(approval, state=state, body="APPROVED")))
+        self.assertFalse(self.allowed(dict(approval, commit_id="old")))
+        self.assertFalse(self.allowed(approval, dict(approval, state="DISMISSED")))
+        self.pr["user"] = bot
+        self.assertFalse(self.allowed(approval))
+
+    def test_copilot_all_paths(self):
+        approval = dict(self.ok, user={"type": "Bot", "id": 175728472, "login": "Copilot"})
+        workflow = ".github/workflows/job.yaml"
+        self.files = [{"filename": workflow, "previous_filename": ".github/workflows/a.yml"}]
+        self.assertTrue(self.allowed(approval, write=False))
+        for path in ("README.md", ".github/CODEOWNERS", "scripts/ci_gate_a.py",
+                     ".github/workflows/review_policy.py", ".github/workflows/sub/a.yml",
+                     ".github/workflows/job.yml.txt"):
+            for old, new in ((workflow, path), (path, workflow)):
+                self.files = [{"filename": new, "previous_filename": old}]
+                self.assertFalse(self.allowed(approval))
+                self.assertTrue(self.allowed(self.ok))
+            self.pr["changed_files"] = 2
+            self.files = [{"filename": workflow}, {"filename": path}]
+            self.assertFalse(self.allowed(approval))
+            self.assertTrue(self.allowed(self.ok))
+            self.pr["changed_files"] = 1
+
     def test_incomplete(self):
         self.pr["changed_files"] = 3001
         with self.assertRaises(ValueError):
