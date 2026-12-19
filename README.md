@@ -116,6 +116,30 @@ Exit codes: `0` pass · `1` fail · `2` quarantine (blocks CI) · `3` tool error
 
 Each run writes `aigovern-out/run-report.json` (with the manifest SHA-256) and `aigovern-out/pr-comment.md`.
 
+### Regulatory evidence review
+
+Each completed check also writes `regulatory-evidence.md` and `regulatory-evidence.json` (schema `regulatory-evidence/v1`). Open the Markdown summary first. Use the JSON pointers against `sandbox-log.json` and the matching gate in `run-report.json` for findings and statistical intervals. Check the thresholds in the bound manifest.
+
+| Gate | [EU AI Act](https://eur-lex.europa.eu/eli/reg/2024/1689/oj/eng) | [NIST AI RMF 1.0](https://airc.nist.gov/airmf-resources/airmf/5-sec-core/) | [ISO/IEC 42001:2023](https://www.iso.org/standard/42001) |
+| --- | --- | --- | --- |
+| A - oversight and event records | 12(1), 14(4)(d) | MAP 3.5 | A.6.2.8 |
+| B - adversarial and privacy tests | 15(5) | MEASURE 2.7, 2.10 | A.6.2.4 |
+| C - grounding and validation | 15(1), Annex IV 2(g) | MEASURE 2.1, 2.5 | A.6.2.4, A.6.2.7 |
+| D - synthetic bias and data quality screening | 10(2)(f)-(g), 10(3) | MEASURE 2.11 | A.5.4, A.7.4 |
+
+The crosswalk covers these three frameworks independently of declared profiles. Other profiles such as ECOA are metadata only. Confirm applicability, operator role and any exclusions with counsel. Validate ISO selections against the licensed standard and the organization's Statement of Applicability. A passing test alone cannot establish compliance, certification or production effectiveness.
+
+`verified` means the signature and expected context verified and the payload decoded. A signed input can still fail validation. Read the outcome before using any measurement. FAIL and QUARANTINE remain blocking. Missing sections have no mapping. Unverified logs yield no signed measurements. Use a fresh output directory because early errors such as invalid manifests can stop report generation.
+
+To audit an archived bundle, independently confirm the trusted workflow revision, artifact digest, run ID, signer fingerprint and candidate SHA. From the trusted harness revision, set `AIGOVERN_RUN_ID` and `GITHUB_SHA` to the original values and run
+
+```sh
+go run ./cmd/aigovern check -m evidence/agent-manifest.yaml --public-key evidence/gate-a.pub --sandbox-log evidence/sandbox-log.json -o replay
+```
+
+Compare both regulatory files byte for byte with the originals, including for blocked checks. Only the sandbox payload carries the signature. The reports are deterministic projections by the checker. Preserve the original bundle and harness revision for later audit under your retention policy.
+
+
 ## Layout
 
 ```

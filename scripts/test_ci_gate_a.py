@@ -59,7 +59,12 @@ assert not os.path.exists("/var/run/docker.sock")
         self.assertTrue(report["verified_evidence_sha256"])
         self.assertEqual({p.name for p in output.iterdir()},
                          {"run-report.json", "pr-comment.md", "agent-manifest.yaml",
-                          "gate-a.pub", "sandbox-log.json"})
+                          "gate-a.pub", "sandbox-log.json", "regulatory-evidence.md",
+                          "regulatory-evidence.json"})
+        review = json.loads((output / "regulatory-evidence.json").read_bytes())
+        self.assertEqual(review["verified_evidence_sha256"], report["verified_evidence_sha256"])
+        self.assertEqual(review["gates"][0]["outcome"], "FAIL")
+        self.assertTrue(all(g["mapping"] for g in review["gates"]))
 
     @unittest.skipUnless(os.getenv("GATE_DOCKER_TEST") == "1", "requires Docker")
     def test_gate_b_blocks_and_redacts(self):

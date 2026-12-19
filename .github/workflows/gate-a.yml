@@ -62,5 +62,7 @@ jobs:
             evidence/agent-manifest.yaml
             evidence/run-report.json
             evidence/pr-comment.md
+            evidence/regulatory-evidence.json
+            evidence/regulatory-evidence.md
           if-no-files-found: error
           retention-days: 14
