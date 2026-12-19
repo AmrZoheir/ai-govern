@@ -19,6 +19,7 @@ import (
 
 	"github.com/amrzo/aigovern-ci/internal/manifest"
 	"github.com/amrzo/aigovern-ci/internal/policy"
+	"github.com/amrzo/aigovern-ci/internal/regulatory"
 	"github.com/amrzo/aigovern-ci/internal/report"
 	"github.com/amrzo/aigovern-ci/internal/sandbox"
 )
@@ -127,7 +128,10 @@ func checkCmd(exit *int) *cobra.Command {
 			if err := run.WriteJSON(filepath.Join(outDir, "run-report.json")); err != nil {
 				return err
 			}
-			md := run.Markdown()
+			if err := regulatory.Write(outDir, run, m, log); err != nil {
+				return err
+			}
+			md := run.Markdown() + "\nReview regulatory-evidence.md and regulatory-evidence.json in the output bundle.\n"
 			if err := os.WriteFile(filepath.Join(outDir, "pr-comment.md"), []byte(md), 0o644); err != nil {
 				return err
 			}
@@ -192,13 +196,13 @@ func readSandboxLog(path, publicKey string, run *report.Run) (sandbox.Log, error
 	if err != nil {
 		return log, err
 	}
-	run.EvidenceSHA256 = evidence.Digest(raw)
-	run.SignerSHA256 = evidence.Digest(pub)
-	run.RunID = ctx.Run
 	dec := json.NewDecoder(bytes.NewReader(payload))
 	dec.UseNumber()
 	if err := dec.Decode(&log); err != nil {
-		return log, fmt.Errorf("parse sandbox log: %w", err)
+		return sandbox.Log{}, fmt.Errorf("parse sandbox log: %w", err)
 	}
+	run.EvidenceSHA256 = evidence.Digest(raw)
+	run.SignerSHA256 = evidence.Digest(pub)
+	run.RunID = ctx.Run
 	return log, nil
 }
