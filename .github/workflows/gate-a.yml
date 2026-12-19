@@ -1,3 +1,4 @@
+# The oversight job evaluates all four governance gates.
 name: Agent governance
 on:
   pull_request:
