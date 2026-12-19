@@ -1,0 +1,10 @@
+name: Review notification
+on:
+  pull_request_review:
+    types: [submitted, dismissed, edited]
+permissions: {}
+jobs:
+  signal:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "Request fresh review evaluation"
