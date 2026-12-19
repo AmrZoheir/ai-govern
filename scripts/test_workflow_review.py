@@ -68,6 +68,39 @@ class ReviewPolicyTest(unittest.TestCase):
             self.assertTrue(self.allowed(self.ok))
             self.pr["changed_files"] = 1
 
+    def test_status_lifecycle_offline(self):
+        from unittest.mock import patch
+
+        sha = "d54457aa3b2e20aaeff60bb8b20679753911b5f4"
+        pr = dict(self.pr, head={"sha": sha}, base={"sha": "base", "ref": "main"}, state="open")
+        review = dict(self.ok, commit_id=sha, user={"type": "Bot", "id": 175728472,
+                                                    "login": "Copilot"})
+        statuses = []
+
+        def fake_api(path, body=None):
+            if path == "/pulls/10":
+                return pr
+            if path == "/pulls/10/files?per_page=100&page=1":
+                return [{"filename": ".github/workflows/gate-a.yml"}]
+            if path == "/pulls/10/reviews?per_page=100&page=1":
+                return [review]
+            self.assertEqual(path, "/statuses/" + pr["head"]["sha"])
+            self.assertEqual(body["context"], "Independent workflow review")
+            statuses.append(body["state"])
+
+        with patch.object(policy, "api", fake_api), patch.dict(policy.os.environ, {
+                "GITHUB_REPOSITORY": "example/test", "GITHUB_RUN_ID": "123"}):
+            for state, head, expected in (("COMMENTED", sha, "failure"),
+                                          ("APPROVED", sha, "success"),
+                                          ("APPROVED", "new-head", "failure"),
+                                          ("DISMISSED", sha, "failure")):
+                with self.subTest(state=state, head=head):
+                    pr["head"]["sha"] = head
+                    review["state"] = state
+                    statuses.clear()
+                    policy.check(10)
+                    self.assertEqual(statuses, ["pending", expected])
+
     def test_incomplete(self):
         self.pr["changed_files"] = 3001
         with self.assertRaises(ValueError):
