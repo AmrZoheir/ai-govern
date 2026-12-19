@@ -46,9 +46,13 @@ def build():
     # Never forward build secrets, SSH agents or host credentials.
     subprocess.run(["docker", "buildx", "build", "--file", dockerfile,
                     "--tag", reference, "--provenance=false",
-                    "--output", f"type=docker,dest={archive}", context], check=True)
+                    "--load", context], check=True)
+    subprocess.run(["docker", "image", "save", "--output", archive, reference], check=True)
     with archive.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        checksum = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            checksum.update(chunk)
+        digest = checksum.hexdigest()
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf8") as output:
         print(f"archive_sha256={digest}", file=output)
 
