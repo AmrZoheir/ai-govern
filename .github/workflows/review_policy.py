@@ -7,6 +7,16 @@ import urllib.request
 CONTEXT = "Independent workflow review"
 
 
+# GitHub REST /users/copilot-pull-request-reviewer%5Bbot%5D.
+# Pin the account ID instead of trusting display names or review text.
+COPILOT_REVIEWER_ID = 175728472
+
+
+def workflow_yaml(path):
+    directory, _, name = path.rpartition("/")
+    return directory == ".github/workflows" and name.endswith((".yml", ".yaml"))
+
+
 def protected(path):
     return path.startswith(".github/workflows/") or path in {
         ".github/CODEOWNERS", "scripts/ci_gate_a.py"
@@ -19,18 +29,30 @@ def decision(pr, files, reviews, writable):
     if not any(protected(f["filename"]) or protected(f.get("previous_filename", ""))
                for f in files):
         return True, "No protected changes"
+    # A rename must be in scope on both sides. Never delegate mixed PRs.
+    workflow_only = all(workflow_yaml(f["filename"]) and
+                        ("previous_filename" not in f or workflow_yaml(f["previous_filename"]))
+                        for f in files)
     latest = {}
     # GitHub lists reviews in chronological order. Comments do not revoke approvals.
     for review in reviews:
         user = review["user"]
-        if not user or user["type"] != "User" or user["id"] == pr["user"]["id"]:
+        if not user or user["id"] == pr["user"]["id"]:
             continue
         if review["state"] in ("DISMISSED", "CHANGES_REQUESTED", "APPROVED"):
             latest[user["id"]] = review
     for review in latest.values():
-        if (review["state"] == "APPROVED" and review["commit_id"] == pr["head"]["sha"]
-                and writable(review["user"]["login"])):
+        if review["state"] != "APPROVED" or review["commit_id"] != pr["head"]["sha"]:
+            continue
+        user = review["user"]
+        if user["id"] == COPILOT_REVIEWER_ID:
+            if workflow_only and user["type"] == "Bot":
+                return True, "GitHub Copilot approved this workflow-only revision"
+            continue
+        if user["type"] == "User" and writable(user["login"]):
             return True, "Independent approval verified for this revision"
+    if workflow_only:
+        return False, "Current revision needs approval from another writer or GitHub Copilot"
     return False, "A different user with write access must approve this revision"
 
 
